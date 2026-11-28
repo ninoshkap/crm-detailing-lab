@@ -41,7 +41,7 @@
       let el = document.getElementById('dl-auth'); if (el) el.remove();
       el = document.createElement('div'); el.id = 'dl-auth';
       const reg = modo === 'registro', rec = modo === 'recuperar', nueva = modo === 'nueva';
-      el.innerHTML = `<form class="box"><h2>The Detailing Lab · CRM</h2>
+      el.innerHTML = `<form class="box">${(typeof LOGO_APP!=='undefined')?`<img src="${LOGO_APP}" alt="The Detailing Lab" style="max-width:220px;width:70%;display:block;margin:0 auto 6px">`:''}<h2 style="text-align:center">The Detailing Lab · CRM</h2>
         <div class="o">${aviso || ''}</div>
         ${reg ? '<label>Nombre completo<input name="nombre" autocomplete="name" required></label>' : ''}
         ${nueva ? '' : '<label>Correo<input name="correo" type="email" autocomplete="email" required></label>'}
