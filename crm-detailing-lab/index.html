@@ -579,6 +579,7 @@ VIEWS.panel=()=>{
    ${can('ordenes')?k('Órdenes en curso',enCurso.length,'','ordenes')+k('Órdenes atrasadas',atras.length,atras.length?'bad':'','ordenes'):''}
    ${fin?k('Ingresos del período',money(ingresos),'good','pagos')+k('Ventas entregadas',money(ventas),'','pagos')+k('Saldo por cobrar',money(pend),pend?'alert':'','pagos'):''}
   </div>
+  ${S.role==='admin'&&descPorAprobar().length?`<div class="card"><div class="head"><h2>Descuentos por aprobar (${descPorAprobar().length})</h2></div><div class="alerts">${descPorAprobar().map(q=>`<button data-act="openCot" data-id="${esc(q.id)}"><b>${esc(q.numero)}</b><span style="flex:1;min-width:0">${esc(cliName(q.clienteId))}<br><small class="muted">${num(q.descSolicitud.maxDesc)}% · pidió ${esc(q.descSolicitud.solicitadoPorNombre||'—')}: ${esc(q.descSolicitud.motivo||'')}</small></span></button>`).join('')}</div></div>`:''}
   <div class="grid g2">
    ${can('agenda')?`<div class="card"><div class="head"><h2>Agenda de hoy</h2><button class="btn sm" data-act="newCita">Nueva cita</button></div>${citasHoy.length?`<div class="alerts">${citasHoy.map(x=>`<button data-act="openCita" data-id="${x.id}"><b style="font-variant-numeric:tabular-nums">${esc(x.hora)}</b><span style="flex:1;min-width:0">${esc(cliName(x.clienteId))}${demoTag(x)}<br><small class="muted">${esc(x.servicio||'')} · ${esc(x.bahia||'')} ${x.responsable?'· '+esc(x.responsable):''}</small></span>${pill(CITA_ST,x.estado)}</button>`).join('')}</div>`:'<div class="empty">No hay citas programadas para hoy.</div>'}</div>`:''}
    <div class="card"><h2>Alertas</h2>${alv.length?`<div class="alerts">${alv.slice(0,14).map(a=>`<button data-act="alert" data-t="${a[2]}" data-id="${a[3]}"><i class="dot ${a[0]}"></i><span>${esc(a[1])}</span></button>`).join('')}</div>`:'<div class="empty">Sin alertas pendientes.</div>'}</div>
@@ -767,7 +768,7 @@ function cotEditor(){
      <td data-l="ITBMS"><input id="ql_t${i}" type="checkbox" data-ql="${i}" data-k="impuesto"${l.impuesto!==false?' checked':''}${locked?' disabled':''}></td><td class="num" data-l="Importe">${money(lineImporte(l))}${l.variante?`<br><small class="muted">${esc(l.variante)}</small>`:''}</td><td>${locked?'':`<button class="btn sm ghost" data-act="qDel" data-i="${i}" aria-label="Quitar línea">×</button>`}</td></tr>`}).join(''):'<tr><td colspan="7" class="muted">Agregue servicios del catálogo o una línea libre.</td></tr>'}
    </tbody></table></div>
    <div style="margin-top:12px">${totalsHtml(t)}</div>
-   ${descNeedsAuth(q)?`<div class="banner" style="margin-top:10px"><b>Descuento sobre el máximo permitido (${num(c.descMax)}%).</b> ${q.descAutorizadoPor?'Autorizado por '+esc(q.descAutorizadoPor)+'.':'Se pedirá la autorización al guardar.'}</div>`:''}
+   ${descNeedsAuth(q)||q.descSolicitud?descBanner(q):''}
   </div>
   <div class="grid g2"><div class="card"><label class="fld"><span>Recomendaciones para el cliente</span><textarea id="q_rec" data-qf="recomendaciones" rows="4"${locked?' disabled':''}>${esc(q.recomendaciones)}</textarea></label></div>
   <div class="card"><label class="fld"><span>Condiciones de la oferta</span><textarea id="q_cond" data-qf="condiciones" rows="4"${locked?' disabled':''}>${esc(q.condiciones)}</textarea></label><label class="fld" style="margin-top:8px"><span>Notas internas (no salen en el PDF)</span><textarea id="q_notas" data-qf="notas" rows="2">${esc(q.notas)}</textarea></label></div></div>
@@ -785,7 +786,24 @@ const minToH=m=>pad(Math.floor(m/60)%24)+':'+pad(m%60);
 function citaHist(x,t){return (x&&x.historial||[]).concat([{fecha:nowISO(),texto:t,usuario:S.me.id}]).slice(-80)}
 function pref(k){return ((cfg().prefijos||{})[k]||{cot:'COT',ot:'OT',rec:'REC'}[k]).trim()||k.toUpperCase()}
 function descNeedsAuth(q){const m=cfg().descMax;return m!=null&&m!==''&&S.role!=='admin'&&(q.lineas||[]).some(l=>num(l.desc)>num(m))}
-function askDescAuth(){openForm({title:'Autorización de descuento',fields:[{k:'quien',l:'Autorizado por (administrador)',req:1},{k:'motivo',l:'Motivo',full:1}],saveLabel:'Registrar autorización',onSave:async v=>{Q.descAutorizadoPor=v.quien;qLog('Descuento autorizado por '+v.quien+(v.motivo?' ('+v.motivo+')':''));S._afterClose=async()=>{if(await saveCot('Guardada')){toast('Cotización guardada con descuento autorizado.');rerenderCot()}}}})}
+function descBanner(q){const d=q.descSolicitud||{};const m=num(cfg().descMax);
+  if(descAprobado(q)&&d.estado==='aprobada')return `<div class="banner" style="margin-top:10px"><b>Descuento aprobado</b> por ${esc(d.resueltoPorNombre||'un administrador')} el ${fmtDT(d.resueltoEn)}${d.nota?' · '+esc(d.nota):''}.</div>`;
+  if(!descNeedsAuth(q))return '';
+  if(descPendiente(q)){const adm=S.role==='admin';return `<div class="banner" style="margin-top:10px"><b>Descuento pendiente de aprobación</b> (máximo sin autorización: ${m}%). Solicitado por ${esc(d.solicitadoPorNombre||'—')}: ${esc(d.motivo||'')}.${adm?`<div class="row" style="margin-top:8px"><button class="btn sm pri" data-act="descAprobar" data-id="${esc(q.id)}">Aprobar descuento</button><button class="btn sm" data-act="descRechazar" data-id="${esc(q.id)}">Rechazar</button></div>`:' No puede enviarla al cliente hasta que un administrador la apruebe.'}</div>`}
+  if(descRechazado(q))return `<div class="banner" style="margin-top:10px"><b>Descuento rechazado</b> por ${esc(d.resueltoPorNombre||'un administrador')}${d.nota?': '+esc(d.nota):''}. Ajuste el descuento a ${m}% o menos, o solicite aprobación de nuevo.</div>`;
+  return `<div class="banner" style="margin-top:10px"><b>Descuento sobre el máximo permitido (${m}%).</b> Se pedirá la aprobación de un administrador al guardar.</div>`}
+function descSig(q){return (q.lineas||[]).map(l=>num(l.desc)).join('|')}
+function descAprobado(q){if(!descNeedsAuth(q))return true;const d=q.descSolicitud;if(d&&d.estado==='aprobada'&&d.sig===descSig(q))return true;return !!q.descAutorizadoPor&&!d}
+function descPendiente(q){const d=q.descSolicitud;return !!(d&&d.estado==='pendiente'&&d.sig===descSig(q))}
+function descRechazado(q){const d=q.descSolicitud;return !!(d&&d.estado==='rechazada'&&d.sig===descSig(q))}
+function descBloq(q){return descNeedsAuth(q)&&!descAprobado(q)}
+function descPorAprobar(){return S.data.cotizaciones.filter(q=>q.descSolicitud&&q.descSolicitud.estado==='pendiente'&&q.descSolicitud.sig===descSig(q))}
+function askDescAuth(){
+  if(descPendiente(Q)){S._afterClose=null;saveCot('Guardada').then(ok=>{if(ok){toast('Cotización guardada. El descuento sigue pendiente de aprobación.');rerenderCot()}});return}
+  openForm({title:'Solicitar aprobación de descuento',fields:[{k:'motivo',l:'Motivo del descuento',req:1,full:1}],saveLabel:'Enviar solicitud',onSave:async v=>{
+    Q.descSolicitud={estado:'pendiente',sig:descSig(Q),motivo:v.motivo,solicitadoPor:S.me.id,solicitadoPorNombre:S.me.name||'',solicitadoEn:nowISO(),maxDesc:Math.max(...Q.lineas.map(l=>num(l.desc)))};
+    delete Q.descAutorizadoPor;qLog('Solicitó aprobación de descuento ('+v.motivo+')');
+    S._afterClose=async()=>{if(await saveCot('Guardada')){toast('Solicitud enviada. Un administrador debe aprobar el descuento antes de enviar la cotización al cliente.',6000);rerenderCot()}}}})}
 function rerenderCot(){S.editing=false;const y=scrollY;render();S.editing=true;scrollTo(0,y)}
 function qLog(t){Q.historial=(Q.historial||[]).concat([{fecha:nowISO(),texto:t,usuario:S.me.id}]).slice(-60)}
 async function saveCot(msg){
@@ -793,7 +811,7 @@ async function saveCot(msg){
   if(!Q.lineas.length){toast('Agregue al menos un servicio.');return false}
   if(Q.vigencia&&Q.fecha&&Q.vigencia<Q.fecha){toast('La vigencia no puede ser anterior a la fecha de la cotización.');return false}
   if(Q.lineas.some(l=>!l.nombre||num(l.cant)<=0||num(l.precio)<0||num(l.desc)<0||num(l.desc)>100)){toast('Revise las líneas: descripción, cantidad mayor que cero y descuento entre 0 y 100.');return false}
-  if(descNeedsAuth(Q)&&!Q.descAutorizadoPor){askDescAuth();return false}
+  if(descNeedsAuth(Q)&&!descAprobado(Q)&&!descPendiente(Q)){askDescAuth();return false}
   if(!Q.numero){try{Q.numero=await reservarNumero('cot')}catch(e){toast('No se pudo asignar el número de la cotización. Revise la conexión e intente de nuevo.');return false}}
   if(msg)qLog(msg);
   const body=Object.assign({},Q);delete body.id;
@@ -1858,9 +1876,11 @@ const A={
   newCot:d=>{go('cotizaciones');startCot(null,d.cli?{clienteId:d.cli}:null)},openCot:d=>{go('cotizaciones');startCot(d.id)},
   cotBack:()=>{S.editing=false;Q=null;S.p={};render()},
   cotSave:async()=>{if(await saveCot(Q.version>1&&!Q.historial?.length?'':'Guardada')){toast('Cotización guardada.');rerenderCot()}},
-  cotPdf:async()=>{if(!Q.lineas.length){toast('Agregue al menos un servicio.');return}if(!Q.numero){if(!await saveCot('Creada'))return;rerenderCot()}const b=await cotPdfBlob(Q);if(b)await download(Q.numero+'.pdf',b)},
-  cotSend:async()=>{if(!Q.id||!Q.numero){if(!await saveCot('Creada'))return;rerenderCot()}cotSendModal()},
-  cotState:d=>{if(['aprobada','rechazada'].includes(d.s))return cotRespuesta(d.s);return A.cotStateRaw(d)},
+  cotPdf:async()=>{if(!Q.lineas.length){toast('Agregue al menos un servicio.');return}if(descBloq(Q)){toast('El descuento debe ser aprobado por un administrador antes de generar el PDF.');return}if(!Q.numero){if(!await saveCot('Creada'))return;rerenderCot()}const b=await cotPdfBlob(Q);if(b)await download(Q.numero+'.pdf',b)},
+  descAprobar:d=>{if(S.role!=='admin'){toast('Solo un administrador puede aprobar descuentos.');return}const q=byId('cotizaciones',d.id);if(!q)return;confirmBox('¿Aprobar el descuento de la cotización '+q.numero+'? ('+(q.descSolicitud&&q.descSolicitud.motivo||'')+')',async()=>{try{const dd=Object.assign({},q.descSolicitud,{estado:'aprobada',resueltoPor:S.me.id,resueltoPorNombre:S.me.name||'Administrador',resueltoEn:nowISO()});await save('cotizaciones',q.id,{descSolicitud:dd,historial:(q.historial||[]).concat([{fecha:nowISO(),texto:'Descuento aprobado por '+(S.me.name||'administrador'),usuario:S.me.id}]).slice(-60)},q.numero+' · descuento aprobado');if(Q&&Q.id===q.id){Q.descSolicitud=dd;rerenderCot()}toast('Descuento aprobado.')}catch(e){}},'Aprobar')},
+  descRechazar:d=>{if(S.role!=='admin'){toast('Solo un administrador puede rechazar descuentos.');return}const q=byId('cotizaciones',d.id);if(!q)return;openForm({title:'Rechazar descuento · '+q.numero,fields:[{k:'nota',l:'Motivo del rechazo',req:1,full:1}],saveLabel:'Rechazar',onSave:async v=>{const dd=Object.assign({},q.descSolicitud,{estado:'rechazada',nota:v.nota,resueltoPor:S.me.id,resueltoPorNombre:S.me.name||'Administrador',resueltoEn:nowISO()});await save('cotizaciones',q.id,{descSolicitud:dd,historial:(q.historial||[]).concat([{fecha:nowISO(),texto:'Descuento rechazado por '+(S.me.name||'administrador')+': '+v.nota,usuario:S.me.id}]).slice(-60)},q.numero+' · descuento rechazado');if(Q&&Q.id===q.id){Q.descSolicitud=dd;S._afterClose=()=>rerenderCot()}toast('Descuento rechazado.')}})},
+  cotSend:async()=>{if(descBloq(Q)){toast('El descuento debe ser aprobado por un administrador antes de enviar la cotización.');return}if(!Q.id||!Q.numero){if(!await saveCot('Creada'))return;rerenderCot()}cotSendModal()},
+  cotState:d=>{if(descBloq(Q)&&!['borrador','rechazada'].includes(d.s)){toast('El descuento debe ser aprobado por un administrador primero.');return}if(['aprobada','rechazada'].includes(d.s))return cotRespuesta(d.s);return A.cotStateRaw(d)},
   cotStateRaw:async d=>{const prev=Q.estado;Q.estado=d.s;if(d.s==='aprobada')Q.fechaAprobada=today();if(await saveCot('Estado: '+COT_ST[d.s][0])){toast('Estado actualizado.');rerenderCot()}else Q.estado=prev;
     const op=Q.oportunidadId&&byId('oportunidades',Q.oportunidadId);if(op&&d.s==='rechazada')save('oportunidades',op.id,{etapa:'Perdido',motivoPerdida:op.motivoPerdida||'Otro'},'Perdido');if(op&&['vista','seguimiento'].includes(d.s)&&op.etapa!=='Seguimiento')save('oportunidades',op.id,{etapa:cfg().etapas.includes('Seguimiento')?'Seguimiento':op.etapa},'Seguimiento')},
   cotVersion:async()=>{const snap={version:Q.version||1,fecha:nowISO(),lineas:Q.lineas,estado:Q.estado};Q.versiones=(Q.versiones||[]).concat([snap]).slice(-15);Q.version=(Q.version||1)+1;Q.estado='borrador';Q.enviada=null;Q.vigencia=addDays(today(),num(cfg().vigenciaDias)||15);if(await saveCot('Nueva versión '+Q.version)){toast('Versión '+Q.version+' creada.');rerenderCot()}},
