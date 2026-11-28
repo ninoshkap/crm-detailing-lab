@@ -287,11 +287,12 @@ const DEF={
     mantenimiento:'Estimado(a) {cliente}, reciba un cordial saludo de {negocio}. Según el servicio {servicio} realizado a su vehículo {vehiculo}, le recomendamos programar su mantenimiento. Quedamos atentos para coordinar su cita.'
   }
 };
-const ROLES={admin:'Administrador',ventas:'Recepción / Ventas',tecnico:'Técnico',caja:'Caja'};
+const ROLES={admin:'Administrador',gerencia:'Gerencia',ventas:'Recepción / Ventas',tecnico:'Técnico',caja:'Caja'};
 const ACCESS={
   admin:['panel','clientes','catalogo','oportunidades','seguimientos','cotizaciones','agenda','ordenes','pagos','inventario','reportes','config'],
+  gerencia:['panel','clientes','catalogo','oportunidades','seguimientos','cotizaciones','agenda','ordenes','pagos','inventario','reportes'],
   ventas:['panel','clientes','catalogo','oportunidades','seguimientos','cotizaciones','agenda','ordenes','pagos'],
-  tecnico:['panel','agenda','ordenes','inventario'],
+  tecnico:['panel','agenda','cotizaciones','ordenes','inventario'],
   caja:['panel','clientes','pagos','reportes']
 };
 const NAV=[['panel','Panel'],['clientes','Clientes y vehículos'],['oportunidades','Interesados'],['seguimientos','Mantenimiento'],['cotizaciones','Cotizaciones'],['agenda','Agenda'],['ordenes','Órdenes de trabajo'],['pagos','Pagos y caja'],['catalogo','Catálogo'],['inventario','Inventario y compras'],['reportes','Reportes'],['config','Configuración']];
@@ -936,7 +937,7 @@ function editCita(id,preset){
     const fh=['cancelada','no_asistio','completada'].includes(v.estado)?[]:fueraHorario(v).concat(sobrecarga(v,id));if(fh.length&&!['cancelada','no_asistio'].includes(v.estado)&&!v._forzar){const tk=JSON.stringify([v.fecha,v.hora,v.duracion,v.bahia,v.responsable]);if(!S._fhOk||S._fhOk!==tk){S._fhOk=tk;return 'Advertencia: '+fh.join('; ')+'. Si desea agendarla de todas formas, presione Guardar otra vez.'}}S._fhOk=null;
     const chg=[];if(id){if(x.fecha!==v.fecha||x.hora!==v.hora)chg.push('Reprogramada de '+fmtD(x.fecha)+' '+x.hora+' a '+fmtD(v.fecha)+' '+v.hora);if(x.estado!==v.estado)chg.push('Estado: '+(CITA_ST[x.estado]||[x.estado])[0]+' → '+(CITA_ST[v.estado]||[v.estado])[0]);if(x.bahia!==v.bahia||x.responsable!==v.responsable)chg.push('Asignación: '+(v.bahia||'—')+' / '+(v.responsable||'—'))}else chg.push('Cita creada');if(chg.length)v.historial=citaHist(x,chg.join(' · '));
     await save('citas',id,v,cliName(v.clienteId)+' '+v.fecha+' '+v.hora);toast('Cita guardada.');
-  },danger:id&&['admin','ventas'].includes(S.role)?{label:'Eliminar',msg:'¿Eliminar esta cita? Si solo se canceló, es mejor cambiar el estado a “Cancelada”.',fn:async()=>{await remove('citas',id,'');toast('Cita eliminada.')}}:null});
+  },danger:id&&['admin','gerencia','ventas'].includes(S.role)?{label:'Eliminar',msg:'¿Eliminar esta cita? Si solo se canceló, es mejor cambiar el estado a “Cancelada”.',fn:async()=>{await remove('citas',id,'');toast('Cita eliminada.')}}:null});
   const form=sh.querySelector('form');
   form.elements.clienteId.addEventListener('change',e=>{const s=form.elements.vehiculoId;s.innerHTML='<option value="">—</option>'+vehOpts(e.target.value).map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('')});
   sh.querySelector('#cQuickCli').onclick=()=>{const keep=readForm(form,fields);editCliente(null,nid=>editCita(id,Object.assign(keep,{clienteId:nid})))};
@@ -971,7 +972,7 @@ function ordDetalle(id){
   const o=byId('ordenes',id);if(!o)return notFound('Órdenes');
   const c=cfg();const oc=ordCalc(o);const tot=oc.total;const pag=pagado(id);const sal=r2(tot-pag);const m=seeMoney();
   const cli=byId('clientes',o.clienteId)||{};const rec=o.recepcion||{};const ent=o.entrega||{};const qc=o.qc||{};
-  const isTec=S.role==='tecnico';const canEditLines=['admin','ventas'].includes(S.role)&&!['entregado','cancelado'].includes(o.estado);
+  const isTec=S.role==='tecnico';const canEditLines=['admin','gerencia','ventas'].includes(S.role)&&!['entregado','cancelado'].includes(o.estado);
   const consumo=S.data.movimientos.filter(m=>m.ordenId===id);
   const sigOk=ent.firma&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(ent.firma);
   return `<div class="head"><div><button class="btn ghost sm" data-act="back">← Órdenes</button><h1 style="margin-top:6px">${esc(o.numero)} ${pill(ORD_ST,o.estado)}${demoTag(o)}</h1><p>${esc(cli.nombre||'')} · ${esc(vehName(o.vehiculoId))}${o.cotizacionId&&byId('cotizaciones',o.cotizacionId)?' · desde '+esc(byId('cotizaciones',o.cotizacionId).numero):''}</p></div>
@@ -1313,7 +1314,7 @@ function go(r,p){S.editing=false;Q=null;S.route=r;S.p=p||{};if(location.hash.sli
 function closeSide(){$('#side').classList.remove('open');$('#scrim').classList.remove('open')}
 /* ================= Fase 3: permisos, respaldo, aprobaciones, inspección, mantenimiento, costos, ocupación ================= */
 const PERMS=[['verCostos','Ver costos y márgenes'],['cambiarPrecios','Cambiar precios en cotizaciones y órdenes'],['aplicarDescuentos','Aplicar descuentos'],['editarPagos','Editar pagos registrados'],['exportar','Exportar datos (CSV y respaldos)'],['eliminar','Eliminar registros']];
-const PERM_DEF={verCostos:['admin'],cambiarPrecios:['admin','ventas'],aplicarDescuentos:['admin','ventas'],editarPagos:['admin'],exportar:['admin','ventas','caja'],eliminar:['admin']};
+const PERM_DEF={verCostos:['admin','gerencia'],cambiarPrecios:['admin','gerencia','ventas'],aplicarDescuentos:['admin','gerencia','ventas'],editarPagos:['admin'],exportar:['admin','gerencia','ventas','caja'],eliminar:['admin']};
 function perm(k){if(S.role==='admin')return true;if(k==='verCostos'&&S.role==='tecnico')return false;const p=(cfg().permisos||{})[k]||PERM_DEF[k]||[];return p.includes(S.role)}
 const EXP_RE=/^(exp[A-Z]\w*|repCSV|backup|bkExport)$/;
 const DEL_COLS=['clientes','vehiculos','catalogo','oportunidades','cotizaciones','ordenes','pagos','inventario','recordatorios'];
