@@ -1,0 +1,2 @@
+/* Datos públicos de conexión (la clave "anon" es pública por diseño; la seguridad está en las reglas RLS de Supabase). */
+window.CRM_CONFIG = { url: 'https://aqicpmzydymmhueqsrgh.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFxaWNwbXp5ZHltbWh1ZXFzcmdoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4MTc3MDcsImV4cCI6MjExMTM5MzcwN30.AtLhfMVZEhl92R5RMqPrqEe0ZHzxPEr5heMjCcxBIjA' };
